@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OptiX &mdash; pricing et analyse d'options sur indices</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='plotly.min.js') }}"></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">Opti<span>X</span><small>pricing multi-modeles &middot; options sur indices</small></div>
+  <div class="spot-badge" id="spotBadge">&mdash;</div>
+  <div class="spacer"></div>
+  <span class="chip {{ 'ok' if backend.accelerated else 'warn' }}">
+    moteur : {{ backend.detail }}
+  </span>
+  <span class="chip" id="sourceChip">source : &mdash;</span>
+  <span class="chip" id="timeChip"></span>
+</header>
+
+<div class="controls">
+  <div class="field">
+    <label for="selIndex">Indice</label>
+    <select id="selIndex">
+      {% for i in indices %}
+      <option value="{{ i.code }}" {% if i.code=='SPX' %}selected{% endif %}>
+        {{ i.name }} ({{ i.currency }})
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="selSource">Source de donnees</label>
+    <select id="selSource">
+      <option value="auto">Auto (OptionsDX &rarr; Yahoo &rarr; demo)</option>
+      <option value="optionsdx">OptionsDX (fichiers locaux)</option>
+      <option value="yahoo">Yahoo Finance (direct)</option>
+      <option value="synthetic">Demonstration (surface simulee)</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="inQuoteDate">Date de cotation</label>
+    <input type="text" id="inQuoteDate" placeholder="la plus recente" size="10">
+  </div>
+  <div class="field">
+    <label for="selHeston">Heston</label>
+    <select id="selHeston">
+      <option value="1">Calibrer (lent)</option>
+      <option value="0">Ignorer (rapide)</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="selLV">Vol locale</label>
+    <select id="selLV">
+      <option value="1">Calculer</option>
+      <option value="0">Ignorer</option>
+    </select>
+  </div>
+  <button id="btnRun">Lancer l'analyse</button>
+  <button id="btnForce" class="ghost">Recalculer</button>
+  <div class="spacer"></div>
+  <span class="chip" id="statChip">pret</span>
+</div>
+
+<nav class="tabs">
+  <button data-tab="marche" class="active">Marche</button>
+  <button data-tab="pricer">Pricer</button>
+  <button data-tab="surfaces">Surfaces 3D</button>
+  <button data-tab="smile">Smile &amp; modeles</button>
+  <button data-tab="signaux">Signaux</button>
+  <button data-tab="arbitrage">Arbitrages</button>
+  <button data-tab="risque">Risque &amp; scenarios</button>
+  <button data-tab="donnees">Donnees</button>
+  <button data-tab="methode">Methode</button>
+</nav>
+
+<main>
+
+<!-- ============================ MARCHE ============================ -->
+<section class="tab active" id="tab-marche">
+  <div class="grid four" id="marketTiles"></div>
+
+  <div class="card">
+    <h3>Structure par terme et forwards implicites</h3>
+    <p class="sub">Le forward et le facteur d'actualisation sont extraits de la parite call-put,
+       maturite par maturite. On en deduit le taux sans risque et le rendement de dividende
+       implicites, sans jamais imposer de valeur de catalogue.</p>
+    <div class="grid two">
+      <div><div id="plotTerm" class="plot"></div></div>
+      <div><div id="plotFwd" class="plot"></div></div>
+    </div>
+    <div class="table-wrap" style="max-height:280px"><table id="tblMaturities"></table></div>
+  </div>
+
+  <div class="card">
+    <h3>Chaine d'options
+      <span class="spacer"></span>
+      <select id="selChainExp" style="min-width:150px"></select>
+      <select id="selChainCP"><option value="">Calls et puts</option><option value="C">Calls</option><option value="P">Puts</option></select>
+      <label class="small"><input type="checkbox" id="chkOtm"> hors de la monnaie seulement</label>
+      <button class="ghost small" onclick="exportCsv('chain')">Exporter CSV</button>
+      <button class="ghost small" onclick="exportCsv('chain','xlsx')">Excel</button>
+    </h3>
+    <p class="sub">Tous les montants sont en points d'indice. La valeur d'un contrat s'obtient
+       en multipliant par le multiplicateur (<span id="multHint" class="mono">&mdash;</span>).</p>
+    <div class="table-wrap"><table id="tblChain"></table></div>
+  </div>
+</section>
+
+<!-- ============================ PRICER ============================ -->
+<section class="tab" id="tab-pricer">
+  <div class="card">
+    <h3>Parametres de l'option</h3>
+    <div class="row">
+      <div class="field"><label>Spot</label><input type="number" id="pS" step="1"></div>
+      <div class="field"><label>Strike</label><input type="number" id="pK" step="1"></div>
+      <div class="field"><label>Maturite (jours)</label><input type="number" id="pDte" value="91" step="1"></div>
+      <div class="field"><label>Taux r (%)</label><input type="number" id="pR" step="0.05"></div>
+      <div class="field"><label>Dividende q (%)</label><input type="number" id="pQ" step="0.05"></div>
+      <div class="field"><label>Volatilite (%)</label><input type="number" id="pVol" value="16" step="0.25"></div>
+      <div class="field"><label>Sens</label><select id="pCp"><option value="call">Call</option><option value="put">Put</option></select></div>
+      <div class="field"><label>Exercice</label><select id="pEx"><option value="european">Europeen</option><option value="american">Americain</option></select></div>
+      <div class="field"><label>Pas d'arbre</label><input type="number" id="pSteps" value="1001" step="100"></div>
+      <div class="field"><label>Trajectoires MC</label><input type="number" id="pPaths" value="300000" step="50000"></div>
+      <div class="field"><label>&nbsp;</label><label class="small"><input type="checkbox" id="pCal" checked> utiliser Heston et la vol locale calibres</label></div>
+      <button id="btnPrice">Valoriser</button>
+      <button id="btnFillAtm" class="ghost">Remplir a la monnaie</button>
+    </div>
+  </div>
+
+  <div class="grid two">
+    <div class="card">
+      <h3>Prix par modele</h3>
+      <p class="sub">Meme option, meme jeu de parametres. Les ecarts entre modeles mesurent
+         l'erreur de discretisation, pas un desaccord economique &mdash; sauf pour Heston et
+         la vol locale, qui n'ont pas la meme dynamique que Black-Scholes.</p>
+      <div id="plotPricer" class="plot"></div>
+    </div>
+    <div class="card">
+      <h3>Detail et grecques</h3>
+      <p class="sub">Vega et rho par point (1 % de vol, 1 % de taux) ; theta par jour calendaire.
+         Tout est en points d'indice ; la colonne "contrat" convertit dans la devise.</p>
+      <div class="table-wrap" style="max-height:480px"><table id="tblPricer"></table></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Convergence numerique <button class="ghost small" id="btnConv">Calculer</button></h3>
+    <p class="sub">Erreur de chaque methode par rapport a la reference, en fonction du nombre de pas
+       (arbres) ou de trajectoires (Monte Carlo). Echelle logarithmique : une droite de pente -1
+       signifie une convergence en 1/n, de pente -1/2 une convergence en 1/&radic;n.</p>
+    <div id="plotConv" class="plot"></div>
+  </div>
+</section>
+
+<!-- ============================ SURFACES ============================ -->
+<section class="tab" id="tab-surfaces">
+  <div class="card">
+    <h3>Surfaces de volatilite en trois dimensions
+      <span class="spacer"></span>
+      <select id="selSurfA"></select>
+      <select id="selSurfB"></select>
+      <label class="small"><input type="checkbox" id="chkPoints" checked> afficher les points cotes</label>
+      <button class="ghost small" id="btnSurf">Tracer</button>
+    </h3>
+    <p class="sub">Axe des abscisses : log-moneyness k = ln(K / F). Axe des ordonnees : maturite.
+       Hauteur et couleur : volatilite en pourcentage. Les deux vues partagent la meme echelle de
+       couleur pour etre comparables a l'oeil.</p>
+    <div class="grid two">
+      <div><div id="plotSurfA" class="plot tall"></div></div>
+      <div><div id="plotSurfB" class="plot tall"></div></div>
+    </div>
+    <div id="surfDiag"></div>
+  </div>
+
+  <div class="card">
+    <h3>Ecart entre deux surfaces</h3>
+    <p class="sub">Difference en points de volatilite, en echelle divergente : le gris marque
+       l'accord parfait, le bleu une surface au-dessus de l'autre, le rouge en dessous.
+       C'est la vue la plus utile pour voir OU un modele decroche.</p>
+    <div id="plotSurfDiff" class="plot tall"></div>
+  </div>
+</section>
+
+<!-- ============================ SMILE ============================ -->
+<section class="tab" id="tab-smile">
+  <div class="card">
+    <h3>Smile d'une maturite
+      <span class="spacer"></span>
+      <select id="selSmileExp" style="min-width:160px"></select>
+      <button class="ghost small" id="btnSmile">Tracer</button>
+    </h3>
+    <p class="sub">Chaque modele est trace avec un style de trait distinct : l'identite d'une courbe
+       ne repose jamais sur la seule couleur. Les points sont les cotations reelles, la barre
+       verticale la fourchette bid/ask exprimee en volatilite.</p>
+    <div id="plotSmile" class="plot tall"></div>
+    <div class="grid two" style="margin-top:14px">
+      <div>
+        <h3 style="font-size:13px">Densite risque-neutre implicite (SVI)</h3>
+        <p class="sub">Deduite de la convexite du smile. Elle doit rester positive partout :
+           une densite negative signale un arbitrage papillon dans les prix.</p>
+        <div id="plotDensity" class="plot short"></div>
+      </div>
+      <div>
+        <h3 style="font-size:13px">Parametres calibres</h3>
+        <div id="smileParams"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ SIGNAUX ============================ -->
+<section class="tab" id="tab-signaux">
+  <div class="card">
+    <h3>Reglages du detecteur</h3>
+    <div class="row">
+      <div class="field"><label>Modele de reference</label><select id="sgModel"></select></div>
+      <div class="field"><label>Ecart min. (pts de vol)</label><input type="number" id="sgVolEdge" value="0.75" step="0.25"></div>
+      <div class="field"><label>Ecart / demi-fourchette</label><input type="number" id="sgHalf" value="1.0" step="0.25"></div>
+      <div class="field"><label>Volume min.</label><input type="number" id="sgVol" value="50" step="10"></div>
+      <div class="field"><label>Position ouverte min.</label><input type="number" id="sgOi" value="100" step="50"></div>
+      <div class="field"><label>Fourchette max. (%)</label><input type="number" id="sgSpread" value="25" step="5"></div>
+      <div class="field"><label>Maturite min. (j)</label><input type="number" id="sgDteMin" value="5" step="1"></div>
+      <div class="field"><label>Maturite max. (j)</label><input type="number" id="sgDteMax" value="400" step="10"></div>
+      <div class="field"><label>Contrats</label><input type="number" id="sgQty" value="1" step="1"></div>
+      <div class="field"><label>Capital</label><input type="number" id="sgCapital" value="100000" step="10000"></div>
+      <div class="field"><label>&nbsp;</label><label class="small"><input type="checkbox" id="sgExec" checked> exiger un prix executable (bid/ask)</label></div>
+      <div class="field"><label>&nbsp;</label><label class="small"><input type="checkbox" id="sgOtm" checked> hors de la monnaie seulement</label></div>
+      <button id="btnSignals">Chercher</button>
+      <button class="ghost" onclick="exportCsv('signals')">Exporter</button>
+    </div>
+  </div>
+
+  <div class="grid four" id="sigTiles"></div>
+
+  <div class="grid two">
+    <div class="card">
+      <h3>Carte des ecarts</h3>
+      <p class="sub">Chaque point est une option retenue. Abscisse : maturite. Ordonnee : ecart en
+         points de volatilite entre le prix executable et la juste valeur. La taille code la
+         conviction. Bleu = achat (option sous-valorisee), rouge = vente.</p>
+      <div id="plotSignals" class="plot"></div>
+    </div>
+    <div class="card">
+      <h3>Pourquoi les autres options sont ecartees</h3>
+      <p class="sub">Nombre d'options rejetees par chaque filtre. Un filtre qui rejette tout est
+         souvent trop strict pour la qualite du fichier charge.</p>
+      <div id="plotRejects" class="plot"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Opportunites detectees</h3>
+    <div class="table-wrap"><table id="tblSignals"></table></div>
+    <div id="sigDetail"></div>
+  </div>
+</section>
+
+<!-- ============================ ARBITRAGE ============================ -->
+<section class="tab" id="tab-arbitrage">
+  <div class="card">
+    <h3>Arbitrages statiques
+      <span class="spacer"></span>
+      <div class="field"><label>Gain min. (pas de cotation)</label><input type="number" id="arbTicks" value="2" step="1"></div>
+      <div class="field"><label>Volume min.</label><input type="number" id="arbVol" value="10" step="5"></div>
+      <button class="ghost small" id="btnArb">Chercher</button>
+      <button class="ghost small" onclick="exportCsv('arbitrage')">Exporter</button>
+    </h3>
+    <p class="sub">Violations de bornes qui ne dependent d'<b>aucun modele</b> : elles se lisent
+       directement dans le carnet, en payant les fourchettes sur chaque jambe. Sur un indice
+       liquide, une detection signale plus souvent une cotation perimee qu'une vraie opportunite
+       &mdash; c'est aussi un excellent test de la qualite du fichier.</p>
+    <div id="plotArb" class="plot short"></div>
+    <div class="table-wrap"><table id="tblArb"></table></div>
+  </div>
+</section>
+
+<!-- ============================ RISQUE ============================ -->
+<section class="tab" id="tab-risque">
+  <div class="card">
+    <h3>Profil des grecques <button class="ghost small" id="btnGreeks">Calculer</button></h3>
+    <p class="sub">Sensibilites de l'option du Pricer en fonction du niveau de l'indice, puis
+       decroissance de la valeur temps a mesure que l'echeance approche.</p>
+    <div class="grid two">
+      <div><div id="plotGreeksS" class="plot"></div></div>
+      <div><div id="plotDecay" class="plot"></div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Position et scenarios</h3>
+    <p class="sub">Construis une position multi-jambes, puis observe le P&amp;L pour un choc de spot
+       et un choc de volatilite simultanes. Tous les montants sont dans la devise de l'indice.</p>
+    <div class="row">
+      <button class="ghost small" id="btnLegAdd">Ajouter une jambe</button>
+      <button class="ghost small" id="btnLegFromPricer">Depuis le Pricer</button>
+      <button class="ghost small" id="btnLegFromSignal">Depuis le meilleur signal</button>
+      <div class="field"><label>Horizon (jours)</label><input type="number" id="scDays" value="0" step="1"></div>
+      <div class="field"><label>Choc de spot (%)</label><input type="number" id="scSpot" value="12" step="1"></div>
+      <div class="field"><label>Choc de vol (%)</label><input type="number" id="scVol" value="30" step="5"></div>
+      <button id="btnScenario">Calculer</button>
+    </div>
+    <div class="table-wrap" style="max-height:220px;margin-top:10px"><table id="tblLegs"></table></div>
+    <div class="grid two" style="margin-top:14px">
+      <div><div id="plotScenario" class="plot"></div></div>
+      <div><div id="plotPayoff" class="plot"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ DONNEES ============================ -->
+<section class="tab" id="tab-donnees">
+  <div class="card">
+    <h3>Fichiers OptionsDX <button class="ghost small" id="btnDataRefresh">Rafraichir</button></h3>
+    <p class="sub">Depose ici les archives .zip ou les .csv telecharges depuis optionsdx.com.
+       Le dossier surveille est indique ci-dessous ; les fichiers y sont detectes automatiquement.</p>
+    <div class="note" id="dataDir">&mdash;</div>
+    <div class="row">
+      <input type="file" id="fileUp" accept=".csv,.txt,.zip">
+      <button class="ghost small" id="btnUpload">Televerser</button>
+    </div>
+    <div class="table-wrap" style="max-height:280px;margin-top:12px"><table id="tblFiles"></table></div>
+  </div>
+
+  <div class="card">
+    <h3>Telechargement direct depuis optionsdx.com</h3>
+    <p class="sub">OptionsDX place ses jeux gratuits derriere un compte. Renseigne tes identifiants
+       pour lister et rapatrier les archives automatiquement. Ils ne sont utilises que pour cette
+       requete et ne sont ecrits nulle part.</p>
+    <div class="row">
+      <div class="field"><label>Identifiant</label><input type="text" id="odxUser" autocomplete="off"></div>
+      <div class="field"><label>Mot de passe</label><input type="password" id="odxPass" autocomplete="off"></div>
+      <div class="field"><label>Filtre (ex. SPX)</label><input type="text" id="odxFilter" size="8"></div>
+      <div class="field"><label>Nb max.</label><input type="number" id="odxLimit" value="3" step="1"></div>
+      <button class="ghost" id="btnOdxList">Lister</button>
+      <button id="btnOdxGet">Telecharger</button>
+    </div>
+    <div id="odxOut"></div>
+  </div>
+
+  <div class="card">
+    <h3>Referentiel des indices</h3>
+    <p class="sub">Devise, multiplicateur de contrat et style d'exercice. Ces trois champs
+       determinent la conversion des points d'indice en argent et le choix du modele de reference.</p>
+    <div class="table-wrap" style="max-height:420px"><table id="tblIndices"></table></div>
+  </div>
+</section>
+
+<!-- ============================ METHODE ============================ -->
+<section class="tab" id="tab-methode">
+  <div class="card">
+    <h3>Ce que fait l'outil, dans l'ordre</h3>
+    <div class="small" style="line-height:1.75;color:var(--text-secondary)">
+      <p><b>1. Lecture des donnees.</b> Les fichiers OptionsDX sont au format large : une ligne
+      par (date, echeance, strike) portant a la fois le call et le put. Ils sont convertis en
+      format long, une ligne par option, avec un schema unique quelle que soit la source.</p>
+
+      <p><b>2. Forward implicite.</b> Pour chaque maturite, on regresse C(K) &minus; P(K) sur K.
+      La pente donne le facteur d'actualisation, l'ordonnee a l'origine le forward. On en tire le
+      taux et le dividende implicites. Sur le CAC 40 ou l'Euro Stoxx 50, dont les dividendes sont
+      eleves et saisonniers, c'est nettement plus fiable qu'un rendement de catalogue.</p>
+
+      <p><b>3. Volatilite implicite.</b> Inversion de Black-Scholes en convention forward, sur les
+      options hors de la monnaie uniquement. On inverse aussi le bid et l'ask separement : la
+      largeur de la fourchette <i>exprimee en volatilite</i> est le vrai seuil de decision.</p>
+
+      <p><b>4. Lissage SVI.</b> Une tranche SVI par maturite, calibree en variance totale et
+      ponderee par le vega. Deux passes : d'abord sans arbitrage papillon (condition de
+      Durrleman), puis une passe croissante en maturite qui impose w(k,T&#8321;) &le; w(k,T&#8322;)
+      pour eliminer l'arbitrage calendaire.</p>
+
+      <p><b>5. Vol locale de Dupire.</b> Calculee analytiquement a partir de la surface SVI
+      (derivees en k exactes), et non par differences finies sur les prix bruts, qui explosent.
+      La grille en temps est resserree aux courtes maturites et dedoublee a chaque echeance
+      cotee, car la vol locale y est discontinue.</p>
+
+      <p><b>6. Heston et SABR.</b> Heston est calibre sur toute la surface par la formule de Lewis
+      (integrale unique, quadrature de Gauss-Legendre) ; SABR est calibre tranche par tranche par
+      la formule de Hagan. Heston impose une dynamique coherente entre maturites, SABR non : c'est
+      la difference a garder en tete quand les deux divergent.</p>
+
+      <p><b>7. Valorisation et signaux.</b> Chaque option est valorisee par tous les modeles
+      retenus, puis comparee au prix <i>executable</i> (ask a l'achat, bid a la vente). Un ecart
+      n'est retenu que s'il depasse la demi-fourchette en volatilite, franchit les filtres de
+      liquidite et est confirme par au moins un autre modele.</p>
+    </div>
+
+    <details class="help" open>
+      <summary>Pourquoi comparer en volatilite plutot qu'en pourcentage du prix</summary>
+      <div>Une option a 0,50 point cotee 0,45 &laquo; s'ecarte de 10 % &raquo;, ce qui n'a aucun sens :
+      c'est un pas de cotation. La meme erreur de 0,05 point sur une option a la monnaie a 200 points
+      serait invisible en pourcentage alors qu'elle vaut des dizaines de milliers d'euros sur un
+      portefeuille. La volatilite est la seule echelle sur laquelle les ecarts sont comparables
+      d'un strike a l'autre et d'une maturite a l'autre.</div>
+    </details>
+
+    <details class="help">
+      <summary>Ce que l'outil ne fait pas</summary>
+      <div>Il ne tient pas compte des couts de transaction au-dela de la fourchette affichee, ni des
+      appels de marge, ni de l'impact de marche. Il suppose que les cotations lues sont simultanees,
+      ce qui est faux sur des donnees de fin de journee ou les series peu liquides se figent avant
+      la cloture. Enfin, un ecart persistant est plus souvent le signe d'une donnee perimee ou d'un
+      dividende mal anticipe que d'une opportunite : le module d'arbitrage statique sert justement
+      a faire ce tri.</div>
+    </details>
+  </div>
+</section>
+
+</main>
+
+<div id="overlay">
+  <div class="loader">
+    <div style="font-size:17px;font-weight:700">Analyse en cours</div>
+    <div class="bar"><i></i></div>
+    <div class="step" id="loadStep">demarrage</div>
+    <div class="hint" id="loadHint">La calibration de Heston et le Monte Carlo en volatilite locale
+      sont les deux etapes les plus longues. Les resultats sont ensuite mis en cache.</div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

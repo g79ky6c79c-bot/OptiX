@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.so
+*.pyd
+*.dll
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# donnees et identifiants : jamais versionnes
+data/optionsdx/*
+!data/optionsdx/.gitkeep
+optix.config.json

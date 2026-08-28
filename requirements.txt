@@ -1,0 +1,21 @@
+# --- coeur (obligatoire) ---
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+flask>=3.0
+
+# --- extension C++ (fortement recommande) ---
+# Necessaire uniquement pour compiler optix_core. Sans elle, OptiX bascule
+# automatiquement sur le moteur Python de repli.
+pybind11>=2.11
+setuptools>=68
+
+# --- sources de donnees ---
+requests>=2.31          # telechargement OptionsDX
+yfinance>=0.2.40        # source d'appoint (optionnel)
+
+# --- exports ---
+openpyxl>=3.1           # export Excel
+
+# --- tests (optionnel) ---
+pytest>=7.4

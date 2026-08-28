@@ -1,0 +1,23 @@
+{
+  "_commentaire": "Copier ce fichier en optix.config.json et renseigner les champs utiles. Ne jamais le versionner : il contient des identifiants.",
+
+  "optionsdx": {
+    "username": "",
+    "password": "",
+    "_note": "Peut aussi etre fourni par les variables d'environnement OPTIONSDX_USER et OPTIONSDX_PASSWORD."
+  },
+
+  "serveur": {
+    "host": "127.0.0.1",
+    "port": 5000
+  },
+
+  "taux_par_defaut": {
+    "_note": "Utilises uniquement quand la parite call-put ne permet pas d'extraire le taux implicite (chaine trop pauvre).",
+    "USD": 0.0400,
+    "EUR": 0.0215,
+    "GBP": 0.0400,
+    "JPY": 0.0075,
+    "CHF": 0.0025
+  }
+}
