@@ -1,23 +1,14 @@
 # OptiX
 
-Outil de pricing et d'analyse d'options sur indices : coeur de calcul en
-**C++**, orchestration en **Python**, tableau de bord **Flask**.
+Index options pricing and analysis tool: **C++** calculation core, **Python** orchestration, **Flask** dashboard.
 
-Il fait trois choses :
+It does three things:
 
-1. **Valoriser** une option par tous les modèles classiques (Black-Scholes,
-   arbres binomiaux et trinomial, Monte Carlo, différences finies, Heston,
-   volatilité locale de Dupire, SABR) et comparer leurs résultats.
-2. **Reconstruire la surface de volatilité** du marché à partir d'une chaîne
-   d'options réelle, la lisser sans arbitrage (SVI), en dériver la
-   volatilité locale, et calibrer Heston et SABR dessus.
-3. **Détecter les options mal cotées** en confrontant le prix modèle au prix
-   réellement exécutable, puis émettre un signal de trading chiffré, couverture
-   delta et P&L théorique compris.
+1. **Price** an option using all classic models (Black-Scholes, binomial and trinomial trees, Monte Carlo, finite differences, Heston, Dupire's local volatility, SABR) and compare their results.
+2. **Reconstruct the market volatility surface** from an actual options chain, smooth it without arbitrage (SVI), derive local volatility, and calibrate Heston and SABR to it.
+3. **Detect mispriced options** by comparing the model price to the actually executable price, then issue a quantified trading signal, including delta hedging and theoretical P&L.
 
-Tout est calculé et affiché **dans la devise de l'indice** : un call sur le
-CAC 40 sort en euros, un call sur le Nikkei en yens. Aucune conversion en
-dollars nulle part.
+Everything is calculated and displayed **in the index currency**: a call on the CAC 40 is output in euros, a call on the Nikkei in yen. No conversion to dollars anywhere.
 
 ---
 
@@ -29,12 +20,7 @@ dollars nulle part.
 install.bat
 ```
 
-Le script installe les dépendances, tente de compiler le moteur C++ et vérifie
-l'installation. La compilation exige [Microsoft C++ Build
-Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/). **Si elle
-échoue, l'outil fonctionne quand même** : il bascule sur un moteur Python de
-repli qui donne exactement les mêmes résultats, simplement plus lentement sur
-les parties Monte Carlo et arbres.
+The script installs dependencies, attempts to compile the C++ engine, and verifies the installation. Compilation requires [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/). **If it fails, the tool still works**: it falls back to a Python engine that gives exactly the same results, just slower on the Monte Carlo and tree parts.
 
 ### Linux / macOS
 
@@ -43,230 +29,156 @@ pip install -r requirements.txt
 python setup.py build_ext --inplace
 ```
 
-### Lancement
+### Launch
 
 ```bash
 python run.py
 ```
 
-Puis ouvrir <http://127.0.0.1:5000>.
+Then open <http://127.0.0.1:5000>.
 
-### Vérification
+### Verification
 
 ```bash
 python -m pytest tests/ -v
 ```
 
-76 tests. Ils ne comparent pas à des valeurs figées : ils vérifient des
-propriétés que la finance impose (parité call-put, convergence des schémas
-vers la formule fermée, bornes de non-arbitrage, aller-retour de la
-volatilité implicite, accord entre méthodes indépendantes).
+76 tests. They do not compare to fixed values: they verify properties dictated by finance (call-put parity, convergence of schemes towards the closed formula, no-arbitrage bounds, implied volatility round-trip, agreement between independent methods).
 
 ---
 
-## Alimenter l'outil en données
+## Feeding Data to the Tool
 
-### OptionsDX (source principale)
+### OptionsDX (primary source)
 
-OptionsDX distribue gratuitement de l'historique de fin de journée sur les
-sous-jacents américains (SPX, SPY, QQQ, NDX…), sous forme d'archives ZIP de
-CSV. Deux chemins :
+OptionsDX freely distributes end-of-day history for US underlyings (SPX, SPY, QQQ, NDX...), in the form of ZIP archives of CSVs. Two paths:
 
-**Manuel (le plus fiable).** Télécharger les archives depuis le site et les
-déposer dans `data/optionsdx/`. L'outil les détecte, les décompresse et les
-normalise automatiquement. Aucune configuration.
+**Manual (most reliable).** Download the archives from the site and drop them in `data/optionsdx/`. The tool detects them, decompresses them, and normalizes them automatically. No configuration.
 
-**Automatique.** Onglet *Données* → renseigner l'identifiant et le mot de
-passe du compte OptionsDX → *Lister* puis *Télécharger*. Les identifiants
-peuvent aussi être placés dans `optix.config.json` ou dans les variables
-d'environnement `OPTIONSDX_USER` / `OPTIONSDX_PASSWORD`. Ils ne sont jamais
-écrits sur disque par l'application.
+**Automatic.** *Data* tab → enter the OptionsDX account ID and password → *List* then *Download*. Credentials can also be placed in `optix.config.json` or in the environment variables `OPTIONSDX_USER` / `OPTIONSDX_PASSWORD`. They are never written to disk by the application.
 
-Le parseur accepte les millésimes en `.csv`, `.txt` et `.zip`, avec ou sans
-crochets autour des noms de colonnes, et détecte le séparateur.
+The parser accepts files in `.csv`, `.txt`, and `.zip`, with or without brackets around column names, and detects the separator.
 
-### Indices non américains
+### Non-US Indices
 
-OptionsDX ne couvre pas le CAC 40, le DAX ni le Nikkei. Deux options :
+OptionsDX does not cover the CAC 40, DAX, or Nikkei. Two options:
 
-- **Yahoo Finance** (`pip install yfinance`) : couverture inégale mais gratuite
-  et automatique ;
-- **Mode démonstration** : une surface simulée réaliste (skew qui s'aplatit en
-  racine du temps, structure par terme en contango, fourchettes et liquidité
-  crédibles) permet de faire tourner l'outil de bout en bout. Elle est
-  **toujours signalée en orange** dans l'interface.
+- **Yahoo Finance** (`pip install yfinance`): uneven coverage but free and automatic;
+- **Demonstration Mode**: a realistic simulated surface (skew that flattens with the square root of time, term structure in contango, credible spreads and liquidity) allows the tool to run end-to-end. It is **always indicated in orange** in the interface.
 
-Le format d'entrée étant documenté et le schéma normalisé, brancher une autre
-source (broker, Refinitiv, fichier maison) demande une trentaine de lignes dans
-`optix/data/`.
+Since the input format is documented and the schema normalized, plugging in another source (broker, Refinitiv, in-house file) requires about thirty lines in `optix/data/`.
 
 ---
 
-## Les indices couverts
+## Covered Indices
 
-| Indice | Devise | Multiplicateur | Exercice | Particularité |
+| Index | Currency | Multiplier | Exercise | Particularity |
 |---|---|---|---|---|
-| S&P 500 (SPX) | USD | 100 | européen | règlement en cash au SET |
-| Nasdaq 100 (NDX) | USD | 100 | européen | |
-| Russell 2000 (RUT) | USD | 100 | européen | |
-| CAC 40 (PXA) | EUR | 10 | européen | dividendes élevés et saisonniers |
-| DAX 40 (ODAX) | EUR | 5 | européen | **indice de performance : q ≈ 0** |
-| Euro Stoxx 50 (OESX) | EUR | 10 | européen | |
-| Nikkei 225 | JPY | 1 000 | européen | primes cotées en yens entiers |
-| FTSE 100 | GBP | 10 | européen | |
-| SMI, IBEX, AEX, Hang Seng, KOSPI 200 | CHF / EUR / HKD / KRW | variable | européen | |
-| SPY, QQQ (ETF) | USD | 100 | **américain** | dividendes discrets |
+| S&P 500 (SPX) | USD | 100 | European | cash settlement at SET |
+| Nasdaq 100 (NDX) | USD | 100 | European | |
+| Russell 2000 (RUT) | USD | 100 | European | |
+| CAC 40 (PXA) | EUR | 10 | European | high and seasonal dividends |
+| DAX 40 (ODAX) | EUR | 5 | European | **performance index: q ≈ 0** |
+| Euro Stoxx 50 (OESX) | EUR | 10 | European | |
+| Nikkei 225 | JPY | 1,000 | European | premiums quoted in whole yen |
+| FTSE 100 | GBP | 10 | European | |
+| SMI, IBEX, AEX, Hang Seng, KOSPI 200 | CHF / EUR / HKD / KRW | variable | European | |
+| SPY, QQQ (ETF) | USD | 100 | **American** | discrete dividends |
 
-La différence DAX / CAC 40 n'est pas anecdotique : le DAX réinvestit ses
-dividendes, donc son forward est au-dessus du spot, alors que celui du CAC 40
-est nettement en dessous. Un outil qui applique le même `q` aux deux se trompe
-de plusieurs pourcents sur les longues maturités. C'est pour cette raison que
-le rendement de dividende est **extrait des prix** plutôt qu'imposé.
+The difference between the DAX and CAC 40 is not anecdotal: the DAX reinvests its dividends, so its forward is above spot, whereas the CAC 40's is significantly below. A tool that applies the same `q` to both will be wrong by several percents on long maturities. This is why the dividend yield is **extracted from prices** rather than imposed.
 
 ---
 
-## Ce que fait la chaîne de traitement
+## What the Processing Pipeline Does
 
-### 1. Forward implicite, avant toute chose
+### 1. Implied Forward, First and Foremost
 
-Pour chaque maturité, on régresse `C(K) − P(K)` sur `K`. La pente donne le
-facteur d'actualisation, l'ordonnée à l'origine donne le forward. On en déduit
-le taux sans risque et le rendement de dividende implicites, sans aucune
-hypothèse externe. La qualité de l'ajustement (R²) est affichée : quand elle se
-dégrade, c'est que la chaîne est trop pauvre ou les cotations désynchronisées,
-et l'outil bascule explicitement sur des valeurs de catalogue en le signalant.
+For each maturity, we regress `C(K) − P(K)` on `K`. The slope gives the discount factor, the y-intercept gives the forward. We deduce the implied risk-free rate and dividend yield, without any external assumptions. The quality of the fit (R²) is displayed: when it degrades, it means the chain is too sparse or the quotes are desynchronized, and the tool explicitly falls back to catalog values, indicating this.
 
-### 2. Volatilité implicite, en convention forward
+### 2. Implied Volatility, Forward Convention
 
-Inversion de Black-Scholes par Newton accéléré (point de départ de
-Corrado-Miller) avec repli sur Brent. Seules les options **hors de la monnaie**
-sont retenues : les ITM ont une valeur temps faible devant leur fourchette et
-leur volatilité implicite est bruitée.
+Inversion of Black-Scholes via accelerated Newton (Corrado-Miller starting point) with a fallback to Brent. Only **out-of-the-money** options are retained: ITMs have low time value compared to their spread and their implied volatility is noisy.
 
-Le bid et l'ask sont inversés **séparément**. La largeur de la fourchette
-exprimée en points de volatilité est la grandeur qui sert ensuite de seuil de
-décision : c'est ce qui distingue un écart exploitable d'un simple coût de
-franchissement.
+The bid and ask are inverted **separately**. The spread width expressed in volatility points is the metric then used as a decision threshold: this distinguishes an exploitable gap from a mere crossing cost.
 
-### 3. Lissage SVI
+### 3. SVI Smoothing
 
-Une tranche SVI par maturité :
+One SVI slice per maturity:
 
 ```
 w(k) = a + b [ ρ (k − m) + √((k − m)² + σ²) ]
 ```
 
-calibrée en variance totale, pondérée par le vega (un point de volatilité sur
-une option à fort vega coûte bien plus cher qu'un point sur une aile
-illiquide). Le Jacobien est **analytique** — sans lui, SciPy différencie
-numériquement et la calibration d'une surface complète passe de 1 s à 30 s.
+Calibrated on total variance, weighted by vega (a volatility point on a high-vega option costs much more than a point on an illiquid wing). The Jacobian is **analytical** — without it, SciPy differentiates numerically and the calibration of a full surface goes from 1s to 30s.
 
-Deux passes :
+Two passes:
 
-- **papillon** : condition de Durrleman `g(k) ≥ 0`, imposée sous contrainte ;
-- **calendaire** : passe croissante en maturité imposant `w(k, T₁) ≤ w(k, T₂)`,
-  avec un repli garanti (translation minimale de la tranche) si la
-  re-calibration sous contrainte dégrade trop l'ajustement.
+- **Butterfly**: Durrleman's condition `g(k) ≥ 0`, imposed under constraint;
+- **Calendar**: increasing maturity pass imposing `w(k, T₁) ≤ w(k, T₂)`, with a guaranteed fallback (minimal slice translation) if constrained re-calibration degrades the fit too much.
 
-Cette seconde passe n'est pas cosmétique : là où `w` décroît en maturité, la
-dérivée `∂w/∂T` de Dupire devient négative et la volatilité locale s'effondre
-sur son plancher. Le repricing par EDP décroche alors de plusieurs pourcents.
+This second pass is not cosmetic: where `w` decreases with maturity, Dupire's derivative `∂w/∂T` becomes negative and local volatility collapses to its floor. PDE repricing then drops by several percents.
 
-### 4. Volatilité locale de Dupire
+### 4. Dupire's Local Volatility
 
-Formule de Gatheral, en variance totale :
+Gatheral's formula, in total variance:
 
 ```
-                     ∂w/∂T
+                   ∂w/∂T
 σ²_loc(k,T) = ──────────────────────────────────────────────────
               1 − (k/w)·∂w/∂k
                 + ¼(−¼ − 1/w + k²/w²)(∂w/∂k)²
                 + ½·∂²w/∂k²
 ```
 
-Les dérivées en `k` sont analytiques (SVI), la dérivée en `T` est la pente
-exacte de l'interpolateur affine par morceaux — pas une différence finie
-centrée, qui enjamberait un nœud de maturité et mélangerait deux pentes.
+Derivatives in `k` are analytical (SVI), the derivative in `T` is the exact slope of the piecewise affine interpolator — not a centered finite difference, which would step over a maturity node and mix two slopes.
 
-La grille est resserrée en racine du temps (la volatilité locale bouge
-beaucoup plus vite sur les premières semaines) et **dédoublée à chaque échéance
-cotée**, car la volatilité locale y est discontinue.
+The grid is tightened in the square root of time (local volatility moves much faster in the first weeks) and **doubled at each quoted expiry**, because local volatility is discontinuous there.
 
-**Contrôle de cohérence** : sur une surface propre, un pricing par EDP en
-volatilité locale retrouve les prix de la surface implicite à **0,13 % en
-moyenne, 0,44 % au pire**. C'est le test central de `tests/test_pipeline.py`.
+**Consistency check**: on a clean surface, PDE pricing in local volatility recovers implied surface prices to **0.13% on average, 0.44% at worst**. This is the core test in `tests/test_pipeline.py`.
 
-### 5. Heston et SABR
+### 5. Heston and SABR
 
-**Heston** est calibré sur toute la surface par la formule de Lewis (intégrale
-unique, quadrature de Gauss-Legendre sur huit panneaux, fonction
-caractéristique en formulation « little trap » d'Albrecher, stable en longue
-maturité). Recherche globale par évolution différentielle puis raffinement
-local. L'objectif est en **points de volatilité**, pondéré par le vega et la
-liquidité — pas en prix, où un euro d'écart sur une option à 5 € et sur une
-option à 500 € n'ont pas le même sens.
+**Heston** is calibrated over the entire surface using Lewis's formula (single integral, Gauss-Legendre quadrature on eight panels, characteristic function in Albrecher's "little trap" formulation, stable for long maturities). Global search via differential evolution then local refinement. The objective is in **volatility points**, weighted by vega and liquidity — not in price, where a one euro difference on a €5 option and a €500 option do not have the same meaning.
 
-**SABR** est calibré tranche par tranche par la formule de Hagan. `β` n'est
-pas calibré (indiscernable de `ρ` sur des données d'indice) ; `α` est résolu
-par la relation ATM, et seuls `ρ` et `ν` sont ajustés.
+**SABR** is calibrated slice by slice using Hagan's formula. `β` is not calibrated (indistinguishable from `ρ` on index data); `α` is resolved by the ATM relation, and only `ρ` and `ν` are fitted.
 
-Heston impose une dynamique **cohérente entre maturités**, SABR non. Quand les
-deux divergent, c'est cette différence qui parle.
+Heston imposes a **coherent dynamic across maturities**, SABR does not. When the two diverge, it's this difference speaking.
 
-### 6. Signaux de trading
+### 6. Trading Signals
 
-Un écart entre prix modèle et prix marché n'est pas une opportunité tant qu'on
-ne peut pas l'exécuter. Trois verrous successifs :
+A gap between model price and market price is not an opportunity until it can be executed. Three successive locks:
 
-1. **Exécutabilité.** On achète à l'**ask**, on vend au **bid**. Le signal
-   exige que le prix théorique dépasse le prix exécutable, pas le mid.
-2. **Marge en volatilité.** L'écart doit dépasser un seuil en **points de
-   volatilité** (0,75 pt par défaut) *et* la demi-fourchette exprimée en
-   volatilité. Un seuil en pourcentage du prix favoriserait mécaniquement les
-   options à 0,50 point, où tout est bruit.
-3. **Qualité du carnet.** Volume, position ouverte, largeur relative de
-   fourchette, distance à la monnaie, vega minimum, maturité minimum, cotation
-   deux jambes.
+1. **Executability.** We buy at the **ask**, we sell at the **bid**. The signal requires the theoretical price to exceed the executable price, not the mid.
+2. **Volatility Margin.** The gap must exceed a threshold in **volatility points** (0.75 pts by default) *and* the half-spread expressed in volatility. A threshold in percentage of the price would mechanically favor $0.50 options, where everything is noise.
+3. **Book Quality.** Volume, open interest, relative spread width, distance to the money, minimum vega, minimum maturity, two-legged quotation.
 
-Puis une **confirmation croisée** : au moins un autre modèle indépendant doit
-pointer dans le même sens et à moins d'un point de volatilité.
+Then a **cross-confirmation**: at least one other independent model must point in the same direction and within one volatility point.
 
-Le score de conviction combine cinq composantes normalisées : ampleur de
-l'écart (40 %), liquidité (20 %), qualité de la fourchette (15 %), accord entre
-modèles (15 %), dispersion inter-modèles (10 %).
+The conviction score combines five normalized components: size of the gap (40%), liquidity (20%), spread quality (15%), agreement between models (15%), inter-model dispersion (10%).
 
-Chaque signal est livré avec un ticket exécutable, la couverture delta en
-unités d'indice, le portage quotidien, et le nombre de jours au bout desquels
-le thêta aura consommé l'écart.
+Each signal is delivered with an executable ticket, delta hedge in index units, daily carry, and the number of days after which theta will have consumed the gap.
 
-### 7. Arbitrages statiques
+### 7. Static Arbitrages
 
-En parallèle, l'outil cherche les violations de bornes qui ne dépendent
-**d'aucun modèle** — boîtes (box spreads), verticaux, papillons — en payant les
-fourchettes sur chaque jambe. Sur un indice liquide, une détection signale plus
-souvent une cotation périmée qu'une vraie opportunité : c'est aussi le meilleur
-test de la qualité du fichier chargé.
+In parallel, the tool looks for bound violations that do **not depend on any model** — boxes (box spreads), verticals, butterflies — paying the spreads on each leg. On a liquid index, a detection more often signals a stale quote than a real opportunity: it's also the best test of the quality of the loaded file.
 
 ---
 
-## L'interface
+## The Interface
 
-| Onglet | Contenu |
+| Tab | Content |
 |---|---|
-| **Marché** | Structure par terme, forwards / taux / dividendes implicites, chaîne complète enrichie |
-| **Pricer** | Une option, tous les modèles, toutes les grecques, étude de convergence |
-| **Surfaces 3D** | Deux surfaces côte à côte à échelle partagée, plus la carte de leur écart |
-| **Smile & modèles** | Smile d'une maturité, tous modèles superposés, densité risque-neutre, paramètres calibrés |
-| **Signaux** | Réglages du détecteur, carte des écarts, tableau des opportunités, ticket et raisonnement |
-| **Arbitrages** | Violations statiques, jambe par jambe |
-| **Risque & scénarios** | Profils de grecques, position multi-jambes, matrice P&L spot × volatilité |
-| **Données** | Fichiers OptionsDX, téléversement, téléchargement direct, référentiel des indices |
-| **Méthode** | Ce que fait l'outil, dans l'ordre, et ce qu'il ne fait pas |
+| **Market** | Term structure, implied forwards / rates / dividends, full enriched chain |
+| **Pricer** | One option, all models, all greeks, convergence study |
+| **3D Surfaces** | Two surfaces side-by-side with shared scale, plus their difference map |
+| **Smile & Models** | Smile for one maturity, all models superimposed, risk-neutral density, calibrated parameters |
+| **Signals** | Detector settings, gap map, opportunities table, ticket and reasoning |
+| **Arbitrages** | Static violations, leg by leg |
+| **Risk & Scenarios** | Greek profiles, multi-leg position, Spot × Volatility P&L matrix |
+| **Data** | OptionsDX files, upload, direct download, index registry |
+| **Method** | What the tool does, in order, and what it doesn't do |
 
-Les surfaces 3D laissent **vide** la zone située au-delà des strikes réellement
-cotés pour la maturité considérée. Les modèles savent y répondre, mais aucune
-option n'y est négociable : extrapoler y produirait des pics de volatilité à
-70 % sans contrepartie de marché.
+The 3D surfaces leave **empty** the area beyond the strikes actually quoted for the maturity in question. The models know how to answer there, but no option is tradable there: extrapolating would produce volatility spikes at 70% with no market counterparty.
 
 ---
 
@@ -274,52 +186,49 @@ option n'y est négociable : extrapoler y produirait des pics de volatilité à
 
 ```
 optix/
-├── cpp/                        # coeur de calcul C++17
+├── cpp/                        # C++17 calculation core
 │   ├── include/optix/
-│   │   ├── common.hpp          # normale, inverse normale, interpolation
-│   │   ├── black_scholes.hpp   # formule fermée + grecques + Bjerksund-Stensland
+│   │   ├── common.hpp          # normal, inverse normal, interpolation
+│   │   ├── black_scholes.hpp   # closed formula + greeks + Bjerksund-Stensland
 │   │   ├── binomial.hpp        # CRR, Jarrow-Rudd, Tian, Leisen-Reimer, trinomial
-│   │   ├── montecarlo.hpp      # GBM, Heston QE, vol locale, Longstaff-Schwartz, exotiques
-│   │   ├── heston.hpp          # fonction caractéristique, Lewis, échelle de strikes, SABR
-│   │   ├── implied_vol.hpp     # Newton + Brent, forward implicite
-│   │   └── pde.hpp             # Crank-Nicolson + Rannacher, vol locale, américain
+│   │   ├── montecarlo.hpp      # GBM, Heston QE, local vol, Longstaff-Schwartz, exotics
+│   │   ├── heston.hpp          # characteristic function, Lewis, strike scale, SABR
+│   │   ├── implied_vol.hpp     # Newton + Brent, implied forward
+│   │   └── pde.hpp             # Crank-Nicolson + Rannacher, local vol, American
 │   └── src/bindings.cpp        # pybind11
 │
 ├── optix/
-│   ├── engine.py               # aiguillage C++ / repli Python
-│   ├── _fallback.py            # même API, en NumPy/SciPy
+│   ├── engine.py               # C++ / Python fallback router
+│   ├── _fallback.py            # same API, in NumPy/SciPy
 │   ├── pipeline.py             # orchestration + cache
 │   ├── data/
-│   │   ├── indices.py          # référentiel : devise, multiplicateur, exercice
-│   │   ├── schema.py           # schéma normalisé d'une chaîne
-│   │   ├── optionsdx.py        # parseur + client HTTP
-│   │   ├── yahoo.py            # source d'appoint
-│   │   ├── synthetic.py        # générateur de marché
-│   │   └── loaders.py          # aiguillage des sources
+│   │   ├── indices.py          # registry: currency, multiplier, exercise
+│   │   ├── schema.py           # normalized chain schema
+│   │   ├── optionsdx.py        # parser + HTTP client
+│   │   ├── yahoo.py            # secondary source
+│   │   ├── synthetic.py        # market generator
+│   │   └── loaders.py          # source router
 │   ├── models/
-│   │   ├── ivsurface.py        # forwards implicites, vol implicite, diagnostics
-│   │   ├── svi.py              # SVI + non-arbitrage papillon et calendaire
-│   │   ├── dupire.py           # volatilité locale
-│   │   ├── heston_calib.py     # calibration Heston
-│   │   └── sabr_calib.py       # calibration SABR
+│   │   ├── ivsurface.py        # implied forwards, implied vol, diagnostics
+│   │   ├── svi.py              # SVI + butterfly and calendar no-arbitrage
+│   │   ├── dupire.py           # local volatility
+│   │   ├── heston_calib.py     # Heston calibration
+│   │   └── sabr_calib.py       # SABR calibration
 │   ├── analytics/
-│   │   ├── valuation.py        # valorisation multi-modèles d'une chaîne
-│   │   └── signals.py          # signaux + arbitrages statiques
-│   └── web/                    # Flask + front Plotly
+│   │   ├── valuation.py        # multi-model valuation of a chain
+│   │   └── signals.py          # signals + static arbitrages
+│   └── web/                    # Flask + Plotly front-end
 │
 ├── tests/                      # 76 tests
-├── setup.py                    # build de l'extension
-└── run.py                      # point d'entrée
+├── setup.py                    # extension build
+└── run.py                      # entry point
 ```
 
-### Le double moteur
+### The Dual Engine
 
-`optix/engine.py` expose un objet `core` qui pointe soit sur l'extension C++
-compilée, soit sur `_fallback.py`. **Les deux implémentent exactement la même
-API** et les tests du moteur passent à l'identique sur les deux. Sur les
-méthodes déterministes, les résultats coïncident à six décimales près.
+`optix/engine.py` exposes a `core` object that points either to the compiled C++ extension or to `_fallback.py`. **Both implement exactly the same API** and the engine tests pass identically on both. On deterministic methods, the results coincide to six decimal places.
 
-Forcer le repli Python (utile pour déboguer) :
+Force Python fallback (useful for debugging):
 
 ```bash
 OPTIX_FORCE_PYTHON=1 python run.py
@@ -327,51 +236,26 @@ OPTIX_FORCE_PYTHON=1 python run.py
 
 ---
 
-## Détails d'implémentation qui font la différence
+## Implementation Details That Make the Difference
 
-**Réduction de variance en Monte Carlo.** Antithétique + variable de contrôle
-sur `E[e^{-rT} S_T]` avec β optimal + stratification de l'uniforme. Sur un call
-à la monnaie, 200 000 trajectoires donnent une erreur de 8·10⁻⁶ point d'indice
-là où le Monte Carlo brut donne 0,2.
+**Variance Reduction in Monte Carlo.** Antithetic + control variate on `E[e^{-rT} S_T]` with optimal β + uniform stratification. On an at-the-money call, 200,000 paths give an error of 8·10⁻⁶ index points where raw Monte Carlo gives 0.2.
 
-**Grecques Monte Carlo.** Delta et vega par méthode *pathwise*, gamma par ratio
-de vraisemblance (le payoff n'étant pas deux fois dérivable, le pathwise ne
-s'applique pas au gamma). Résultat : accord à cinq décimales avec les formules
-fermées.
+**Monte Carlo Greeks.** Delta and vega via *pathwise* method, gamma via likelihood ratio (since the payoff is not twice differentiable, pathwise doesn't apply to gamma). Result: five-decimal agreement with closed formulas.
 
-**Schéma QE d'Andersen** pour Heston, avec correction de martingale. La
-condition de Feller est vérifiée et affichée : elle est le plus souvent violée
-sur les indices actions, ce qui est normal et documenté dans l'interface.
+**Andersen's QE Scheme** for Heston, with martingale correction. The Feller condition is verified and displayed: it is most often violated on equity indices, which is normal and documented in the interface.
 
-**Rannacher.** Les deux premiers pas de temps de la Crank-Nicolson sont
-totalement implicites, pour amortir les oscillations dues au coude du payoff.
+**Rannacher.** The first two time steps of the Crank-Nicolson are fully implicit, to dampen oscillations caused by the payoff kink.
 
-**Arbre de Leisen-Reimer + extrapolation de Richardson** pour l'américain :
-convergence en 1/n² au lieu de 1/n, avec l'erreur qui change de signe à chaque
-pas dans CRR.
+**Leisen-Reimer Tree + Richardson Extrapolation** for American options: convergence in 1/n² instead of 1/n, with the error alternating sign at each step in CRR.
 
-**Échelles de strikes.** Le Monte Carlo en volatilité locale et Heston évaluent
-toute une échelle de strikes sur le **même jeu de trajectoires** : coût quasi
-identique à un seul strike, et surtout prix mutuellement cohérents — pas de
-bruit différent d'un strike à l'autre, donc pas de faux arbitrage papillon
-fabriqué par le simulateur.
+**Strike Scales.** Monte Carlo in local volatility and Heston evaluate an entire scale of strikes on the **same set of paths**: cost almost identical to a single strike, and above all, mutually coherent prices — no different noise from one strike to another, therefore no false butterfly arbitrage manufactured by the simulator.
 
 ---
 
-## Ce que l'outil ne fait pas
+## What the Tool Does Not Do
 
-Il ne tient pas compte des coûts de transaction au-delà de la fourchette
-affichée, ni des appels de marge, ni de l'impact de marché. Il suppose que les
-cotations lues sont simultanées, ce qui est faux sur des données de fin de
-journée où les séries peu liquides se figent avant la clôture. Il ne modélise
-pas les dividendes discrets (pertinent pour SPY et QQQ, pas pour les indices en
-règlement cash).
+It does not take into account transaction costs beyond the displayed spread, nor margin calls, nor market impact. It assumes the read quotes are simultaneous, which is false on end-of-day data where illiquid series freeze before the close. It does not model discrete dividends (relevant for SPY and QQQ, not for cash-settled indices).
 
-Enfin, un écart persistant est plus souvent le signe d'une donnée périmée ou
-d'un dividende mal anticipé que d'une opportunité. Le module d'arbitrage
-statique sert précisément à faire ce tri : si un fichier produit des dizaines
-de violations de bornes élémentaires, ce sont les données qu'il faut
-questionner, pas le marché.
+Finally, a persistent gap is more often the sign of stale data or a poorly anticipated dividend than an opportunity. The static arbitrage module is precisely meant to do this sorting: if a file produces dozens of elementary bound violations, it's the data that must be questioned, not the market.
 
-**Ce dépôt est un outil d'analyse et de pédagogie, pas un conseil en
-investissement.**
+**This repository is an analysis and educational tool, not investment advice.**
